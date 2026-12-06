@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+# L'utilisateur coolerdisplay est créé par l'extrait systemd-sysusers généré plus bas (#DEBHELPER#).
+if [ "$1" = "configure" ]; then
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload || true
+        udevadm trigger --subsystem-match=hidraw --action=change || true
+    fi
+fi
+
+#DEBHELPER#

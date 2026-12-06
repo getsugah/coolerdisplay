@@ -1,0 +1,3 @@
+# Utilisateur système du service coolerdisplay (accès à l'afficheur via le groupe coolerdisplay)
+g coolerdisplay -
+u coolerdisplay -:coolerdisplay "coolerdisplay service" /nonexistent

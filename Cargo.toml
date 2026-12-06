@@ -4,6 +4,51 @@ version = "0.1.0"
 edition = "2021"
 description = "Driver for the Thermalright digital (LED segment) cooler display, USB HID 0416:8001"
 license = "GPL-3.0-or-later"
+authors = ["getsugah <145899987+getsugah@users.noreply.github.com>"]
+readme = "README.md"
+
+[profile.release]
+strip = true
+lto = true
+
+[package.metadata.deb]
+maintainer = "getsugah <145899987+getsugah@users.noreply.github.com>"
+copyright = "2026, getsugah; LED tables from thermalright-trcc-linux (GPL-3.0-or-later)"
+license-file = ["LICENSE", "0"]
+section = "utils"
+priority = "optional"
+depends = "$auto, systemd"
+extended-description = """\
+Service and CLI driving the LED segment display of Thermalright \"Digital\" CPU coolers \
+(USB HID 0416:8001): Peerless Assassin 140 Digital (tested), Peerless Assassin 120 Digital, \
+RK120 Digital, LF8/LF10. Shows CPU/GPU temperature, power, frequency and usage, with a \
+web interface on port 8740."""
+assets = [
+    ["target/release/coolerdisplayd", "usr/bin/", "755"],
+    ["target/release/cdctl", "usr/bin/", "755"],
+    ["packaging/70-coolerdisplay.rules", "usr/lib/udev/rules.d/", "644"],
+    ["README.md", "usr/share/doc/coolerdisplay/", "644"],
+]
+maintainer-scripts = "packaging/debian/"
+systemd-units = { unit-name = "coolerdisplay", unit-scripts = "packaging/", enable = true, start = true, restart-after-upgrade = true }
+
+[package.metadata.generate-rpm]
+summary = "Driver for the Thermalright Digital cooler LED display"
+assets = [
+    { source = "target/release/coolerdisplayd", dest = "/usr/bin/coolerdisplayd", mode = "755" },
+    { source = "target/release/cdctl", dest = "/usr/bin/cdctl", mode = "755" },
+    { source = "packaging/coolerdisplay.service", dest = "/usr/lib/systemd/system/coolerdisplay.service", mode = "644" },
+    { source = "packaging/70-coolerdisplay.rules", dest = "/usr/lib/udev/rules.d/70-coolerdisplay.rules", mode = "644" },
+    { source = "packaging/coolerdisplay.sysusers", dest = "/usr/lib/sysusers.d/coolerdisplay.conf", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/coolerdisplay/README.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/coolerdisplay/LICENSE", mode = "644", doc = true },
+]
+post_install_script = "packaging/rpm/post_install.sh"
+pre_uninstall_script = "packaging/rpm/pre_uninstall.sh"
+post_uninstall_script = "packaging/rpm/post_uninstall.sh"
+
+[package.metadata.generate-rpm.requires]
+systemd = "*"
 
 [lib]
 path = "src/lib.rs"

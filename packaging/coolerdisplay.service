@@ -6,11 +6,10 @@ Wants=network-online.target
 [Service]
 User=coolerdisplay
 Group=coolerdisplay
-SupplementaryGroups=plugdev
 StateDirectory=coolerdisplay
 # RAPL (puissance CPU) n'est lisible que par root : on ouvre ce seul compteur au groupe du service.
 ExecStartPre=+/bin/sh -c 'f=/sys/class/powercap/intel-rapl:0/energy_uj; [ -e "$f" ] && chgrp coolerdisplay "$f" && chmod g+r "$f"; true'
-ExecStart=/usr/local/bin/coolerdisplayd --listen 0.0.0.0:8740
+ExecStart=/usr/bin/coolerdisplayd --listen 0.0.0.0:8740
 Restart=on-failure
 RestartSec=3
 

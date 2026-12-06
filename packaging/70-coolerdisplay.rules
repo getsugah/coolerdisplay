@@ -1,0 +1,3 @@
+# Afficheurs LED Thermalright « Digital » (Nuvoton/Winbond HID 0416:8001).
+# Groupe coolerdisplay (service + utilisateurs ajoutés au groupe) ; uaccess pour la session locale.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0416", ATTRS{idProduct}=="8001", MODE="0660", GROUP="coolerdisplay", TAG+="uaccess"
