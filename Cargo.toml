@@ -1,0 +1,15 @@
+[package]
+name = "coolerdisplay"
+version = "0.1.0"
+edition = "2021"
+description = "Driver for the Thermalright digital (LED segment) cooler display, USB HID 0416:8001"
+license = "GPL-3.0-or-later"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "cdctl"
+path = "src/bin/cdctl.rs"
+
+[dependencies]
