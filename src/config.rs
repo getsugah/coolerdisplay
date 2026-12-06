@@ -43,6 +43,8 @@ pub enum TempUnit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// "auto" (handshake / cache) or a forced model id: lf12, lf8, pa120.
+    pub model: String,
     pub mode: Mode,
     pub alternate_secs: u32,
     pub temp_unit: TempUnit,
@@ -65,6 +67,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            model: "auto".into(),
             mode: Mode::Alternate,
             alternate_secs: 5,
             temp_unit: TempUnit::C,
@@ -118,6 +121,9 @@ impl Config {
             if crate::parse_color(c).is_none() {
                 return Err(format!("couleur invalide : {c}"));
             }
+        }
+        if cfg.model != "auto" && crate::model::Model::parse(&cfg.model).is_none() {
+            return Err("model : auto, lf12, lf8 ou pa120".into());
         }
         if !matches!(cfg.gpu_temp_sensor.as_str(), "edge" | "junction") {
             return Err("gpu_temp_sensor : edge ou junction".into());

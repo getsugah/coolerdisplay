@@ -1,26 +1,29 @@
-//! Turns settings + metrics into a wire frame for the LF12 layout.
+//! Turns settings + metrics into a wire frame for a given display model.
 
 use crate::config::{Config, DigitColor, Effect, Mode, TempUnit};
-use crate::lf12::{self, Mask, LED_COUNT, WIRE_COUNT};
+use crate::model::{lf8, pa120, Model};
 use crate::parse_color;
+use crate::seg::Mask;
 use crate::sensors::Metrics;
 use serde::Serialize;
 
 pub type Rgb = [u8; 3];
 
-/// Which source the display currently shows (exposed to the GUI).
+/// What the display currently shows (exposed to the GUI).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Showing {
     Cpu,
     Gpu,
+    /// CPU and GPU at once (dual layouts).
+    Both,
     Clock,
     Off,
 }
 
 pub struct Frame {
-    pub wire: [Rgb; WIRE_COUNT],
-    pub logical: [Rgb; LED_COUNT],
+    pub wire: Vec<Rgb>,
+    pub logical: Vec<Rgb>,
     pub showing: Showing,
 }
 
@@ -49,23 +52,40 @@ fn col(s: &str) -> Rgb {
     parse_color(s).unwrap_or([255, 255, 255])
 }
 
-fn temp_display(c: f64, unit: TempUnit) -> f64 {
-    match unit {
+fn temp_display(c: Option<f64>, unit: TempUnit) -> Option<f64> {
+    c.map(|c| match unit {
         TempUnit::C => c,
         TempUnit::F => c * 9.0 / 5.0 + 32.0,
-    }
+    })
 }
 
-/// Put a value, or dashes when the sensor is missing.
-fn put_opt(m: &mut Mask, v: Option<f64>, digits: &[[usize; 7]]) {
-    match v {
-        Some(v) => m.put_number(v.round() as i64, digits),
-        None => digits.iter().for_each(|d| m.put_char('-', d)),
+fn heat_color(cfg: &Config, temp: Option<f64>) -> Rgb {
+    let heat = temp
+        .map(|c| (c - cfg.temp_min) / (cfg.temp_max - cfg.temp_min))
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
+    lerp(col(&cfg.cold_color), col(&cfg.hot_color), heat)
+}
+
+fn digit_color(cfg: &Config, temp: Option<f64>) -> Rgb {
+    match cfg.digit_color_mode {
+        DigitColor::Static => col(&cfg.digit_color),
+        DigitColor::Temperature => heat_color(cfg, temp),
     }
 }
 
 /// `t` = seconds since start (drives effects and alternation), `hm` = local (hour, minute).
-pub fn render(cfg: &Config, met: &Metrics, t: f64, hm: (u32, u32)) -> Frame {
+pub fn render(model: Model, cfg: &Config, met: &Metrics, t: f64, hm: (u32, u32)) -> Frame {
+    let (logical, showing) = if model.dual() {
+        render_dual(cfg, met, hm)
+    } else {
+        render_single(model, cfg, met, t, hm)
+    };
+    Frame { wire: model.to_wire(&logical), logical, showing }
+}
+
+/// LF8 / LF12: one source at a time (temperature, watts, MHz, usage) + optional decoration.
+fn render_single(model: Model, cfg: &Config, met: &Metrics, t: f64, hm: (u32, u32)) -> (Vec<Rgb>, Showing) {
     let showing = match cfg.mode {
         Mode::Off => Showing::Off,
         Mode::Cpu => Showing::Cpu,
@@ -79,63 +99,50 @@ pub fn render(cfg: &Config, met: &Metrics, t: f64, hm: (u32, u32)) -> Frame {
             }
         }
     };
+    let n = model.logical_count();
+    let mut logical = vec![[0u8; 3]; n];
+    if showing == Showing::Off {
+        return (logical, showing);
+    }
 
     let (temp, watt, mhz, usage) = match showing {
         Showing::Gpu => (met.gpu_temp, met.gpu_watt, met.gpu_mhz, met.gpu_usage),
         _ => (met.cpu_temp, met.cpu_watt, met.cpu_mhz, met.cpu_usage),
     };
 
-    let mut digits = Mask::default();
-    if showing != Showing::Off {
-        let unit_led = if cfg.temp_unit == TempUnit::C { lf12::CELSIUS } else { lf12::FAHRENHEIT };
-        digits.set(unit_led);
-        put_opt(&mut digits, temp.map(|c| temp_display(c, cfg.temp_unit)), &lf12::TEMP_DIGITS);
-        if showing == Showing::Clock {
-            let text = format!("{:02}{:02}", hm.0, hm.1);
-            for (ch, d) in text.chars().zip(&lf12::MHZ_DIGITS) {
-                digits.put_char(ch, d);
-            }
-            digits.set(lf12::CPU);
-        } else {
-            digits.set(if showing == Showing::Gpu { lf12::GPU } else { lf12::CPU });
-            digits.set(lf12::WATT);
-            digits.set(lf12::MHZ);
-            digits.set(lf12::PERCENT);
-            put_opt(&mut digits, watt, &lf12::WATT_DIGITS);
-            put_opt(&mut digits, mhz, &lf12::MHZ_DIGITS);
-            match usage {
-                Some(u) => digits.put_usage(u.round() as i64),
-                None => lf12::USE_DIGITS.iter().for_each(|d| digits.put_char('-', d)),
-            }
+    let mut m = Mask::new(n);
+    m.set(if cfg.temp_unit == TempUnit::C { lf8::CELSIUS } else { lf8::FAHRENHEIT });
+    m.put_opt(temp_display(temp, cfg.temp_unit), &lf8::TEMP);
+    if showing == Showing::Clock {
+        m.put_text(&format!("{:02}{:02}", hm.0, hm.1), &lf8::MHZ_DIGITS);
+        m.set(lf8::CPU);
+    } else {
+        m.set(if showing == Showing::Gpu { lf8::GPU } else { lf8::CPU });
+        for i in [lf8::WATT, lf8::MHZ, lf8::PERCENT] {
+            m.set(i);
         }
+        m.put_opt(watt, &lf8::WATTS);
+        m.put_opt(mhz, &lf8::MHZ_DIGITS);
+        m.put_usage(usage, &lf8::USAGE, lf8::USAGE_PARTIAL);
     }
 
-    let heat = temp
-        .map(|c| (c - cfg.temp_min) / (cfg.temp_max - cfg.temp_min))
-        .unwrap_or(0.0)
-        .clamp(0.0, 1.0);
-    let heat_color = lerp(col(&cfg.cold_color), col(&cfg.hot_color), heat);
-    let digit_color = match cfg.digit_color_mode {
-        DigitColor::Static => col(&cfg.digit_color),
-        DigitColor::Temperature => heat_color,
-    };
-
-    let mut logical = [[0u8; 3]; LED_COUNT];
-    for (i, on) in digits.0.iter().enumerate() {
+    let dc = digit_color(cfg, temp);
+    for (i, on) in m.0.iter().enumerate() {
         if *on {
-            logical[i] = digit_color;
+            logical[i] = dc;
         }
     }
 
-    if showing != Showing::Off {
-        let n = lf12::DECORATION.len() as f64;
+    if model.has_decoration() {
+        let heat = heat_color(cfg, temp);
+        let len = lf8::DECORATION.len() as f64;
         let speed = cfg.effect_speed;
-        for (k, i) in lf12::DECORATION.enumerate() {
+        for (k, i) in lf8::DECORATION.enumerate() {
             logical[i] = match cfg.decoration {
                 Effect::Off => [0; 3],
                 Effect::Static => col(&cfg.decoration_color),
-                Effect::Temperature => heat_color,
-                Effect::Rainbow => hsv(k as f64 / n + t * 0.15 * speed, 1.0, 1.0),
+                Effect::Temperature => heat,
+                Effect::Rainbow => hsv(k as f64 / len + t * 0.15 * speed, 1.0, 1.0),
                 Effect::Breathe => {
                     let level = 0.15 + 0.85 * (0.5 - 0.5 * (t * speed * std::f64::consts::PI * 0.5).cos());
                     lerp([0; 3], col(&cfg.decoration_color), level)
@@ -143,8 +150,44 @@ pub fn render(cfg: &Config, met: &Metrics, t: f64, hm: (u32, u32)) -> Frame {
             };
         }
     }
+    (logical, showing)
+}
 
-    Frame { wire: lf12::to_wire(&logical), logical, showing }
+/// PA120: CPU (temperature + usage) and GPU (temperature + usage) at the same time.
+/// Clock mode puts the hour on the CPU temperature digits and the minutes on the GPU ones.
+fn render_dual(cfg: &Config, met: &Metrics, hm: (u32, u32)) -> (Vec<Rgb>, Showing) {
+    use pa120::*;
+    let mut logical = vec![[0u8; 3]; 84];
+    let showing = match cfg.mode {
+        Mode::Off => return (logical, Showing::Off),
+        Mode::Clock => Showing::Clock,
+        _ => Showing::Both,
+    };
+
+    let mut m = Mask::new(84);
+    CPU_ICONS.iter().chain(&GPU_ICONS).for_each(|&i| m.set(i));
+    if showing == Showing::Clock {
+        m.put_text(&format!(" {:02}", hm.0), &CPU_TEMP);
+        m.put_text(&format!(" {:02}", hm.1), &GPU_TEMP);
+    } else {
+        let celsius = cfg.temp_unit == TempUnit::C;
+        m.set(if celsius { CPU_CELSIUS } else { CPU_FAHRENHEIT });
+        m.set(if celsius { GPU_CELSIUS } else { GPU_FAHRENHEIT });
+        m.set(CPU_PERCENT);
+        m.set(GPU_PERCENT);
+        m.put_opt(temp_display(met.cpu_temp, cfg.temp_unit), &CPU_TEMP);
+        m.put_opt(temp_display(met.gpu_temp, cfg.temp_unit), &GPU_TEMP);
+        m.put_usage(met.cpu_usage, &CPU_USAGE, CPU_PARTIAL);
+        m.put_usage(met.gpu_usage, &GPU_USAGE, GPU_PARTIAL);
+    }
+
+    let (cpu_c, gpu_c) = (digit_color(cfg, met.cpu_temp), digit_color(cfg, met.gpu_temp));
+    for (i, on) in m.0.iter().enumerate() {
+        if *on {
+            logical[i] = if is_cpu(i) { cpu_c } else { gpu_c };
+        }
+    }
+    (logical, showing)
 }
 
 #[cfg(test)]
@@ -167,26 +210,28 @@ mod tests {
     #[test]
     fn alternates_between_cpu_and_gpu() {
         let cfg = Config::default();
-        assert_eq!(render(&cfg, &metrics(), 1.0, (0, 0)).showing, Showing::Cpu);
-        assert_eq!(render(&cfg, &metrics(), 6.0, (0, 0)).showing, Showing::Gpu);
+        assert_eq!(render(Model::Lf12, &cfg, &metrics(), 1.0, (0, 0)).showing, Showing::Cpu);
+        assert_eq!(render(Model::Lf12, &cfg, &metrics(), 6.0, (0, 0)).showing, Showing::Gpu);
     }
 
     #[test]
     fn missing_sensor_shows_dashes() {
         let cfg = Config { mode: Mode::Cpu, ..Config::default() };
-        let f = render(&cfg, &metrics(), 0.0, (0, 0));
-        // segment g (index 6) of each watt digit lit, nothing else
-        for d in &lf12::WATT_DIGITS {
-            assert!(f.logical[d[6]] != [0; 3]);
-            assert!(f.logical[d[0]] == [0; 3]);
+        let f = render(Model::Lf12, &cfg, &metrics(), 0.0, (0, 0));
+        for d in &lf8::WATTS {
+            assert!(f.logical[d[6]] != [0; 3], "segment g lit");
+            assert!(f.logical[d[0]] == [0; 3], "segment a dark");
         }
     }
 
     #[test]
-    fn off_is_dark() {
+    fn off_is_dark_on_every_model() {
         let cfg = Config { mode: Mode::Off, ..Config::default() };
-        let f = render(&cfg, &metrics(), 0.0, (0, 0));
-        assert!(f.wire.iter().all(|c| *c == [0; 3]));
+        for m in crate::model::ALL {
+            let f = render(m, &cfg, &metrics(), 0.0, (0, 0));
+            assert_eq!(f.wire.len(), m.wire_count());
+            assert!(f.wire.iter().all(|c| *c == [0; 3]));
+        }
     }
 
     #[test]
@@ -200,7 +245,33 @@ mod tests {
             temp_max: 44.0,
             ..Config::default()
         };
-        let f = render(&cfg, &metrics(), 0.0, (0, 0));
-        assert_eq!(f.logical[lf12::CELSIUS], [128, 0, 128]);
+        let f = render(Model::Lf12, &cfg, &metrics(), 0.0, (0, 0));
+        assert_eq!(f.logical[lf8::CELSIUS], [128, 0, 128]);
+    }
+
+    #[test]
+    fn lf8_has_no_decoration_and_right_length() {
+        let f = render(Model::Lf8, &Config::default(), &metrics(), 0.0, (0, 0));
+        assert_eq!(f.logical.len(), 93);
+        assert_eq!(f.wire.len(), 93);
+    }
+
+    #[test]
+    fn pa120_shows_both_halves() {
+        let cfg = Config {
+            digit_color_mode: DigitColor::Temperature,
+            cold_color: "#0000ff".into(),
+            hot_color: "#ff0000".into(),
+            temp_min: 40.0,
+            temp_max: 60.0,
+            ..Config::default()
+        };
+        let f = render(Model::Pa120, &cfg, &metrics(), 0.0, (0, 0));
+        assert_eq!(f.showing, Showing::Both);
+        // GPU at 100 %: partial "1" lit; CPU at 42 °C is near-cold, GPU at 60 °C fully hot
+        assert!(f.logical[pa120::GPU_PARTIAL[0]] != [0; 3]);
+        assert!(f.logical[pa120::CPU_PARTIAL[0]] == [0; 3]);
+        assert_eq!(f.logical[pa120::GPU_CELSIUS], [255, 0, 0]);
+        assert!(f.logical[pa120::CPU_CELSIUS][2] > 200);
     }
 }

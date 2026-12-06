@@ -1,13 +1,14 @@
-//! coolerdisplayd — service: renders metrics on the Thermalright Digital display (LF12)
-//! and serves a web GUI + JSON API.
+//! coolerdisplayd — service: renders metrics on a Thermalright "Digital" display
+//! (USB 0416:8001) and serves a web GUI + JSON API.
 //!
-//!   coolerdisplayd [--listen 0.0.0.0:8740] [--config /var/lib/coolerdisplay/config.json]
+//!   coolerdisplayd [--listen 0.0.0.0:8740] [--state-dir /var/lib/coolerdisplay]
 
 use chrono::Timelike;
 use coolerdisplay::config::Config;
+use coolerdisplay::model::Model;
 use coolerdisplay::render::{render, Showing};
 use coolerdisplay::sensors::{Metrics, Sensors};
-use coolerdisplay::{state_dir, Device};
+use coolerdisplay::{state_dir, Device, Identity};
 use serde::Serialize;
 use serde_json::json;
 use std::io::Read;
@@ -24,10 +25,29 @@ const RECONNECT_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_BODY: u64 = 64 * 1024;
 
 #[derive(Clone, Default, Serialize)]
+struct ModelInfo {
+    id: &'static str,
+    label: &'static str,
+    tested: bool,
+    has_decoration: bool,
+    dual: bool,
+}
+
+impl From<Model> for ModelInfo {
+    fn from(m: Model) -> Self {
+        Self { id: m.id(), label: m.label(), tested: m.tested(), has_decoration: m.has_decoration(), dual: m.dual() }
+    }
+}
+
+#[derive(Clone, Default, Serialize)]
 struct DeviceStatus {
     connected: bool,
     path: Option<String>,
     error: Option<String>,
+    /// Handshake identity (live or cached).
+    identity: Option<Identity>,
+    /// Model in use (forced in settings, or from the identity).
+    model: Option<ModelInfo>,
 }
 
 struct Shared {
@@ -43,20 +63,23 @@ type State = Arc<Mutex<Shared>>;
 
 fn main() {
     let mut listen = "0.0.0.0:8740".to_string();
-    let mut cfg_path = std::env::var_os("STATE_DIRECTORY")
-        .map(|d| PathBuf::from(d).join("config.json"))
-        .unwrap_or_else(|| state_dir().join("config.json"));
+    let mut dir = std::env::var_os("STATE_DIRECTORY").map(PathBuf::from).unwrap_or_else(state_dir);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--listen" => listen = args.next().unwrap_or_else(|| usage()),
-            "--config" => cfg_path = PathBuf::from(args.next().unwrap_or_else(|| usage())),
+            "--state-dir" => dir = PathBuf::from(args.next().unwrap_or_else(|| usage())),
+            "--version" => {
+                println!("coolerdisplayd {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
             _ => usage(),
         }
     }
 
+    let cfg_path = dir.join("config.json");
     let cfg = Config::load(&cfg_path);
-    eprintln!("configuration : {}", cfg_path.display());
+    eprintln!("état : {}", dir.display());
     let state: State = Arc::new(Mutex::new(Shared {
         cfg,
         cfg_path,
@@ -67,7 +90,8 @@ fn main() {
     }));
 
     let s = state.clone();
-    thread::spawn(move || render_loop(s));
+    let id_path = dir.join("device.json");
+    thread::spawn(move || render_loop(s, id_path));
 
     let server = Server::http(&listen).unwrap_or_else(|e| {
         eprintln!("impossible d'écouter sur {listen} : {e}");
@@ -80,14 +104,53 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("usage : coolerdisplayd [--listen ADRESSE:PORT] [--config FICHIER.json]");
+    eprintln!("usage : coolerdisplayd [--listen ADRESSE:PORT] [--state-dir DOSSIER] [--version]");
     std::process::exit(2)
 }
 
-fn render_loop(state: State) {
+/// Identify the display: live handshake (saved to cache), else the cached identity.
+fn identify(dev: &mut Device, id_path: &PathBuf) -> Option<Identity> {
+    match dev.handshake(Duration::from_secs(2)) {
+        Ok(Some(h)) => {
+            let id = Identity::from_handshake(&h)?;
+            eprintln!("négociation : PM={} SUB={} ({})", id.pm, id.sub, h.hex());
+            if let Err(e) = id.save(id_path) {
+                eprintln!("cache {} non écrit : {e}", id_path.display());
+            }
+            Some(id)
+        }
+        Ok(None) => {
+            let id = Identity::load(id_path);
+            match id {
+                Some(i) => eprintln!("pas de réponse à la négociation ; cache : PM={}", i.pm),
+                None => eprintln!("pas de réponse à la négociation et pas de cache"),
+            }
+            id
+        }
+        Err(e) => {
+            eprintln!("négociation impossible : {e}");
+            Identity::load(id_path)
+        }
+    }
+}
+
+fn resolve_model(cfg: &Config, id: Option<Identity>) -> Result<Model, String> {
+    if cfg.model != "auto" {
+        return Model::parse(&cfg.model).ok_or_else(|| format!("modèle inconnu : {}", cfg.model));
+    }
+    match id {
+        Some(i) => i.model().ok_or_else(|| {
+            format!("modèle non pris en charge (PM={} / 0x{:02x}) : signaler le modèle exact", i.pm, i.pm)
+        }),
+        None => Err("modèle non identifié : éteindre/rallumer le PC, ou forcer « model » dans les réglages".into()),
+    }
+}
+
+fn render_loop(state: State, id_path: PathBuf) {
     let start = Instant::now();
     let mut sensors = Sensors::new();
     let mut dev: Option<Device> = None;
+    let mut identity: Option<Identity> = None;
     let mut last_try = Instant::now() - RECONNECT_INTERVAL;
     let mut last_sample = Instant::now() - SENSOR_INTERVAL;
     sensors.sample(); // prime the delta-based counters
@@ -105,44 +168,66 @@ fn render_loop(state: State) {
 
         if dev.is_none() && last_try.elapsed() >= RECONNECT_INTERVAL {
             last_try = Instant::now();
-            let mut st = state.lock().unwrap();
             match Device::open() {
-                Ok(d) => {
-                    eprintln!("afficheur connecté : {}", d.path.display());
-                    st.device = DeviceStatus {
-                        connected: true,
-                        path: Some(d.path.display().to_string()),
-                        error: None,
-                    };
+                Ok(mut d) => {
+                    eprintln!("afficheur branché : {}", d.path.display());
+                    identity = identify(&mut d, &id_path);
+                    let mut st = state.lock().unwrap();
+                    st.device.connected = true;
+                    st.device.path = Some(d.path.display().to_string());
+                    st.device.identity = identity;
                     dev = Some(d);
                 }
                 Err(e) => {
+                    let mut st = state.lock().unwrap();
                     if st.device.error.as_deref() != Some(&e.to_string()) {
                         eprintln!("afficheur indisponible : {e}");
                     }
-                    st.device = DeviceStatus { connected: false, path: None, error: Some(e.to_string()) };
+                    st.device = DeviceStatus { error: Some(e.to_string()), ..DeviceStatus::default() };
                 }
             }
         }
 
-        let metrics = state.lock().unwrap().metrics.clone();
-        let now = chrono::Local::now();
-        let frame = render(&cfg, &metrics, start.elapsed().as_secs_f64(), (now.hour(), now.minute()));
-
-        if let Some(d) = dev.as_mut() {
-            let scale = 0.4 * cfg.brightness as f32 / 100.0;
-            if let Err(e) = d.send_frame(&frame.wire, scale) {
-                eprintln!("afficheur perdu : {e}");
-                dev = None;
-                state.lock().unwrap().device =
-                    DeviceStatus { connected: false, path: None, error: Some(e.to_string()) };
+        let model = resolve_model(&cfg, identity);
+        {
+            let mut st = state.lock().unwrap();
+            if st.device.connected {
+                match &model {
+                    Ok(m) => {
+                        st.device.model = Some((*m).into());
+                        st.device.error = None;
+                    }
+                    Err(e) => {
+                        st.device.model = None;
+                        st.device.error = Some(e.clone());
+                    }
+                }
             }
         }
 
-        {
+        if let Ok(model) = model {
+            let metrics = state.lock().unwrap().metrics.clone();
+            let now = chrono::Local::now();
+            let frame = render(model, &cfg, &metrics, start.elapsed().as_secs_f64(), (now.hour(), now.minute()));
+
+            if let Some(d) = dev.as_mut() {
+                let scale = 0.4 * cfg.brightness as f32 / 100.0;
+                if let Err(e) = d.send_frame(&frame.wire, scale) {
+                    eprintln!("afficheur perdu : {e}");
+                    dev = None;
+                    identity = None;
+                    state.lock().unwrap().device =
+                        DeviceStatus { error: Some(e.to_string()), ..DeviceStatus::default() };
+                }
+            }
+
             let mut st = state.lock().unwrap();
             st.showing = Some(frame.showing);
             st.preview = frame.logical.iter().map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
+        } else {
+            let mut st = state.lock().unwrap();
+            st.showing = None;
+            st.preview.clear();
         }
 
         thread::sleep(FRAME_INTERVAL.saturating_sub(tick.elapsed()));
@@ -166,6 +251,7 @@ fn handle(mut req: tiny_http::Request, state: &State) {
             json_response(
                 200,
                 json!({
+                    "version": env!("CARGO_PKG_VERSION"),
                     "config": st.cfg,
                     "metrics": st.metrics,
                     "device": st.device,

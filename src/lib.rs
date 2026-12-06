@@ -8,8 +8,9 @@
 //!   followed by N×RGB, chunked into 64-byte reports.
 
 pub mod config;
-pub mod lf12;
+pub mod model;
 pub mod render;
+pub mod seg;
 pub mod sensors;
 
 use std::fs::{self, File, OpenOptions};
@@ -151,6 +152,37 @@ pub fn state_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("coolerdisplay")
 }
+
+/// Handshake result, cached because the firmware answers only once per power cycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Identity {
+    pub pm: u8,
+    pub sub: u8,
+}
+
+impl Identity {
+    pub fn from_handshake(h: &Handshake) -> Option<Self> {
+        Some(Self { pm: h.pm()?, sub: h.sub()? })
+    }
+
+    pub fn model(&self) -> Option<model::Model> {
+        model::Model::from_pm(self.pm)
+    }
+
+    pub fn load(path: &std::path::Path) -> Option<Self> {
+        serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+    }
+
+    pub fn save(&self, path: &std::path::Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(path, serde_json::to_vec_pretty(self)?)
+    }
+}
+
+/// Service state directory (systemd StateDirectory).
+pub const SYSTEM_STATE_DIR: &str = "/var/lib/coolerdisplay";
 
 pub fn parse_color(s: &str) -> Option<[u8; 3]> {
     let s = s.trim_start_matches('#');

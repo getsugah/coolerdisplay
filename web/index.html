@@ -78,7 +78,7 @@ input[type=number] { width: 70px; padding: 6px 8px; border-radius: 8px; border: 
 <body>
 <main>
   <header>
-    <div class="brand"><span class="badge-top">PEERLESS ASSASSIN 140</span><span class="badge-bottom">DIGITAL · AFFICHEUR</span></div>
+    <div class="brand"><span class="badge-top" id="model-name">THERMALRIGHT DIGITAL</span><span class="badge-bottom" id="model-sub">AFFICHEUR</span></div>
     <div class="status" id="status"><span class="dot"></span><span id="status-text">Connexion…</span></div>
   </header>
 
@@ -111,8 +111,8 @@ input[type=number] { width: 70px; padding: 6px 8px; border-radius: 8px; border: 
       <h2>Affichage</h2>
       <div class="row"><div class="row-title">Contenu</div>
         <div class="tiles" data-key="mode">
-          <button class="tile" data-v="alternate">Alterné</button><button class="tile" data-v="cpu">CPU</button>
-          <button class="tile" data-v="gpu">GPU</button><button class="tile" data-v="clock">Horloge</button>
+          <button class="tile" data-v="alternate" id="tile-alt">Alterné</button><button class="tile single-only" data-v="cpu">CPU</button>
+          <button class="tile single-only" data-v="gpu">GPU</button><button class="tile" data-v="clock">Horloge</button>
           <button class="tile" data-v="off">Éteint</button>
         </div></div>
       <div class="row" id="row-alt"><div class="row-title">Bascule CPU / GPU <b id="alt-v"></b></div>
@@ -123,6 +123,11 @@ input[type=number] { width: 70px; padding: 6px 8px; border-radius: 8px; border: 
         <div class="tiles" data-key="gpu_temp_sensor"><button class="tile" data-v="edge">Puce (edge)</button><button class="tile" data-v="junction">Point chaud</button></div></div>
       <div class="row"><div class="row-title">Luminosité <b id="bri-v"></b></div>
         <input type="range" min="5" max="100" step="5" data-key="brightness" data-num></div>
+      <div class="row"><div class="row-title">Modèle <b id="model-detected"></b></div>
+        <div class="tiles" data-key="model">
+          <button class="tile" data-v="auto">Automatique</button><button class="tile" data-v="lf12">PA140 (LF12)</button>
+          <button class="tile" data-v="pa120">PA120</button><button class="tile" data-v="lf8">LF8 / LF10</button>
+        </div></div>
     </section>
 
     <section class="card settings">
@@ -137,14 +142,14 @@ input[type=number] { width: 70px; padding: 6px 8px; border-radius: 8px; border: 
           <label class="color"><input type="number" data-key="temp_min" data-num> °C</label>
           <label class="color">→ <input type="number" data-key="temp_max" data-num> °C</label>
         </div></div>
-      <div class="row"><div class="row-title">Décoration</div>
+      <div class="row deco-only"><div class="row-title">Décoration</div>
         <div class="tiles" data-key="decoration">
           <button class="tile" data-v="rainbow">Arc-en-ciel</button><button class="tile" data-v="breathe">Respiration</button>
           <button class="tile" data-v="static">Fixe</button><button class="tile" data-v="temperature">Température</button>
           <button class="tile" data-v="off">Éteinte</button>
         </div></div>
-      <div class="row colors" id="row-deco-color"><label class="color"><input type="color" data-key="decoration_color">Couleur</label></div>
-      <div class="row" id="row-speed"><div class="row-title">Vitesse de l'effet <b id="spd-v"></b></div>
+      <div class="row colors deco-only" id="row-deco-color"><label class="color"><input type="color" data-key="decoration_color">Couleur</label></div>
+      <div class="row deco-only" id="row-speed"><div class="row-title">Vitesse de l'effet <b id="spd-v"></b></div>
         <input type="range" min="0.2" max="4" step="0.1" data-key="effect_speed" data-num></div>
     </section>
   </div>
@@ -182,19 +187,31 @@ function digit(x, y, w, h, base) {
 }
 function digits(n, x, y, w, h, gap, base) { for (let d = 0; d < n; d++) digit(x + d * (w + gap), y, w, h, base + d * 7); }
 function label(i, x, y, text, size = 18) { reg(i, Object.assign(el("text", { x, y, "font-size": size, "font-weight": 800 }), { textContent: text })); }
-function buildLcd() {
-  // decoration strip (31 LEDs) along the top
-  for (let k = 0; k < 31; k++) reg(93 + k, el("rect", { x: 20 + k * 27.4, y: 8, width: 22, height: 8, rx: 4 }));
+let builtFor = null;
+function buildLcd(model) {
+  if (model === builtFor) return;
+  builtFor = model;
+  lcd.replaceChildren(); leds.length = 0;
+  if (model === "pa120") {
+    // two rows: CPU then GPU — temperature (3 digits) + unit, usage (partial 1 + 2 digits) + %
+    [[0, 4, 5, 6, 10, 31, 80, "CPU", 30], [2, 7, 8, 9, 45, 66, 82, "GPU", 128]].forEach(([icon, c, f, pct, temp, use, part, name, y]) => {
+      label(icon, 24, y + 46, name, 22); reg(icon + 1, el("rect", { x: 24, y: y + 56, width: 52, height: 6, rx: 3 }));
+      digits(3, 110, y, 46, 84, 10, temp); label(c, 286, y + 24, "°C"); label(f, 286, y + 54, "°F");
+      reg(part, el("rect", { x: 380, y: y + 6, width: 7, height: 34, rx: 3 }));
+      reg(part + 1, el("rect", { x: 380, y: y + 46, width: 7, height: 34, rx: 3 }));
+      digits(2, 400, y, 46, 84, 10, use); label(pct, 520, y + 80, "%", 24);
+    });
+    return;
+  }
+  if (model === "lf12") for (let k = 0; k < 31; k++) reg(93 + k, el("rect", { x: 20 + k * 27.4, y: 8, width: 22, height: 8, rx: 4 }));
   label(0, 24, 60, "CPU", 20); label(1, 24, 90, "GPU", 20);
   digits(3, 90, 40, 46, 84, 10, 7);   label(2, 266, 62, "°C"); label(3, 266, 92, "°F");
   digits(3, 320, 40, 46, 84, 10, 28); label(4, 490, 120, "W", 22);
   digits(4, 90, 140, 36, 66, 8, 49);  label(5, 268, 204, "MHz");
-  // usage: partial "1" (b,c) then two digits
   reg(91, el("rect", { x: 560, y: 146, width: 6, height: 26, rx: 3 }));
   reg(92, el("rect", { x: 560, y: 178, width: 6, height: 26, rx: 3 }));
   digits(2, 576, 140, 36, 66, 8, 77); label(6, 666, 204, "%", 22);
 }
-buildLcd();
 function paint(preview) {
   preview.forEach((c, i) => {
     const off = c === "#000000";
@@ -219,8 +236,8 @@ function showMetrics(m, showing) {
     $(p + "-watt").textContent = fmt(m[p + "_watt"], " W");
     $(p + "-bar").style.width = (m[p + "_usage"] ?? 0) + "%";
   }
-  $("live-cpu").classList.toggle("shown", showing === "cpu" || showing === "clock");
-  $("live-gpu").classList.toggle("shown", showing === "gpu");
+  $("live-cpu").classList.toggle("shown", ["cpu", "clock", "both"].includes(showing));
+  $("live-gpu").classList.toggle("shown", showing === "gpu" || showing === "both");
 }
 
 // ── Settings controls ────────────────────────────────────────────────
@@ -232,11 +249,12 @@ function showConfig(c) {
   $("alt-v").textContent = c.alternate_secs + " s";
   $("bri-v").textContent = c.brightness + " %";
   $("spd-v").textContent = "×" + Number(c.effect_speed).toFixed(1);
-  $("row-alt").classList.toggle("hidden", c.mode !== "alternate");
+  $("row-alt").classList.toggle("hidden", c.mode !== "alternate" || !!(model && model.dual));
   $("row-digit").classList.toggle("hidden", c.digit_color_mode !== "static");
-  $("row-heat").classList.toggle("hidden", c.digit_color_mode !== "temperature" && c.decoration !== "temperature");
-  $("row-deco-color").classList.toggle("hidden", !["static", "breathe"].includes(c.decoration));
-  $("row-speed").classList.toggle("hidden", !["rainbow", "breathe"].includes(c.decoration));
+  const deco = !!(model && model.has_decoration);
+  $("row-heat").classList.toggle("hidden", c.digit_color_mode !== "temperature" && !(deco && c.decoration === "temperature"));
+  $("row-deco-color").classList.toggle("hidden", !deco || !["static", "breathe"].includes(c.decoration));
+  $("row-speed").classList.toggle("hidden", !deco || !["rainbow", "breathe"].includes(c.decoration));
 }
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 3500); }
 async function apply(patch) {
@@ -255,18 +273,36 @@ document.querySelectorAll("input[data-key]").forEach((i) => {
   i.addEventListener("input", () => { clearTimeout(timers[i.dataset.key]); timers[i.dataset.key] = setTimeout(send, 150); });
 });
 
+// ── Model-dependent UI ───────────────────────────────────────────────
+let model = null;
+function applyModel(m, error) {
+  const changed = JSON.stringify(m) !== JSON.stringify(model);
+  model = m;
+  if (!changed) return;
+  buildLcd(m ? m.id : null);
+  $("model-name").textContent = m ? m.label.toUpperCase() : "THERMALRIGHT DIGITAL";
+  $("model-sub").textContent = m ? (m.tested ? "AFFICHEUR" : "AFFICHEUR · NON TESTÉ") : "MODÈLE NON IDENTIFIÉ";
+  $("model-detected").textContent = m ? m.label : "";
+  document.querySelectorAll(".single-only").forEach((e) => e.classList.toggle("hidden", !!(m && m.dual)));
+  document.querySelectorAll(".deco-only").forEach((e) => e.classList.toggle("hidden", !(m && m.has_decoration)));
+  $("tile-alt").textContent = m && m.dual ? "CPU + GPU" : "Alterné";
+  if (cfg) showConfig(cfg);
+}
+
 // ── Polling ───────────────────────────────────────────────────────────
 async function poll() {
   try {
     const r = await fetch("api/state", { cache: "no-store" });
     const s = await r.json();
+    applyModel(s.device.model, s.device.error);
     if (!cfg) showConfig(s.config);
     showMetrics(s.metrics, s.showing);
     paint(s.preview || []);
     const on = s.device.connected;
     $("status").classList.toggle("on", on);
-    $("status-text").textContent = on ? "Afficheur connecté" : "Afficheur déconnecté";
-    $("status").title = on ? s.device.path : (s.device.error || "");
+    $("status").classList.toggle("on", on && !s.device.error);
+    $("status-text").textContent = !on ? "Afficheur déconnecté" : (s.device.error ? "Modèle non identifié" : "Afficheur connecté");
+    $("status").title = s.device.error || s.device.path || "";
   } catch (e) {
     $("status").classList.remove("on");
     $("status-text").textContent = "Service injoignable";
