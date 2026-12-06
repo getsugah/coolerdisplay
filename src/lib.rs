@@ -7,6 +7,8 @@
 //! - Frame: 20-byte header (`DA DB DC DD`, 8×00, cmd `02`, 3×00, payload len u16 LE, 2×00)
 //!   followed by N×RGB, chunked into 64-byte reports.
 
+pub mod lf12;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;

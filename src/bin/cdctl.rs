@@ -1,12 +1,12 @@
 //! cdctl — outil en ligne de commande pour l'afficheur Thermalright Digital (0416:8001).
 
-use coolerdisplay::{parse_color, state_dir, Device};
+use coolerdisplay::{lf12, parse_color, state_dir, Device};
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-const DEFAULT_LEDS: usize = 93;
+const DEFAULT_LEDS: usize = lf12::WIRE_COUNT;
 const DEFAULT_SCALE: f32 = 0.4;
 
 fn usage() -> ! {
@@ -18,6 +18,9 @@ fn usage() -> ! {
   cdctl fill <RRGGBB> [N]        allume N LED (défaut {DEFAULT_LEDS}) d'une couleur
   cdctl off [N]                  éteint tout
   cdctl walk [N] [RRGGBB]        allume les LED une par une (cartographie)
+  cdctl rgb [N]                  rouge, vert, bleu, blanc (3 s chacun)
+  cdctl show <temp> <W> <MHz> <%> [cpu|gpu] [RRGGBB]
+                                 affiche des valeurs (disposition LF12, 141 LED physiques)
 
 Variable d'environnement : CD_SCALE (défaut {DEFAULT_SCALE}, 1.0 = pleine puissance)"
     );
@@ -61,8 +64,53 @@ fn main() {
                 .unwrap_or([255, 255, 255]);
             walk(n, c);
         }
+        Some("rgb") => rgb(arg_usize(args.get(1), DEFAULT_LEDS)),
+        Some("show") => show(&args[1..]),
         _ => usage(),
     }
+}
+
+fn rgb(n: usize) {
+    let mut dev = open();
+    let s = scale();
+    for (name, c) in [
+        ("rouge", [255, 0, 0]),
+        ("vert", [0, 255, 0]),
+        ("bleu", [0, 0, 255]),
+        ("blanc", [255, 255, 255]),
+    ] {
+        println!("{name}");
+        for _ in 0..6 {
+            if let Err(e) = dev.send_frame(&vec![c; n], s) {
+                eprintln!("erreur d'envoi : {e}");
+                std::process::exit(1)
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
+    }
+    let _ = dev.send_frame(&vec![[0; 3]; n], s);
+}
+
+fn show(args: &[String]) {
+    let num = |i: usize| -> i64 {
+        args.get(i).and_then(|s| s.parse().ok()).unwrap_or_else(|| usage())
+    };
+    let (temp, watt, mhz, usage_pct) = (num(0), num(1), num(2), num(3));
+    let gpu = args.get(4).map(|s| s == "gpu").unwrap_or(false);
+    let color = args.get(5).map(|s| parse_color(s).unwrap_or_else(|| usage())).unwrap_or([255, 128, 0]);
+
+    let mut m = lf12::Mask::default();
+    m.set(if gpu { lf12::GPU } else { lf12::CPU });
+    m.set(lf12::CELSIUS);
+    m.set(lf12::WATT);
+    m.set(lf12::MHZ);
+    m.set(lf12::PERCENT);
+    m.put_number(temp, &lf12::TEMP_DIGITS);
+    m.put_number(watt, &lf12::WATT_DIGITS);
+    m.put_number(mhz, &lf12::MHZ_DIGITS);
+    m.put_usage(usage_pct);
+    lf12::DECORATION.for_each(|i| m.set(i));
+    send_static(&lf12::render(&m, color));
 }
 
 fn info() {
