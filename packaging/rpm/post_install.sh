@@ -2,6 +2,7 @@ systemd-sysusers coolerdisplay.conf || :
 systemctl daemon-reload || :
 udevadm control --reload || :
 udevadm trigger --subsystem-match=hidraw --action=change || :
+udevadm settle --timeout=10 || :
 if [ "$1" -eq 1 ]; then
     systemctl preset coolerdisplay.service || :
     echo "coolerdisplay installé. Pour démarrer le service : systemctl enable --now coolerdisplay"
