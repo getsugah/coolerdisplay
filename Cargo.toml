@@ -12,4 +12,12 @@ path = "src/lib.rs"
 name = "cdctl"
 path = "src/bin/cdctl.rs"
 
+[[bin]]
+name = "coolerdisplayd"
+path = "src/bin/coolerdisplayd.rs"
+
 [dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.155"
+tiny_http = "0.12.0"

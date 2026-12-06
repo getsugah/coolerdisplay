@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ventirad PA140</title>
+<style>
+:root {
+  --bg: #071118; --text: #eef4f7; --muted: #b7c4cd; --line: #1c4f5a;
+  --teal: #19d6d0; --teal-hi: #22e4dc; --orange: #ff8a2a; --orange-hi: #ffa040;
+  --ok: #3fe27c; --warn: #ffc35a; --tile: #18222b; --tile-line: #2c3d48;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; color: var(--text);
+  font: 15px/1.4 Inter, "Segoe UI", system-ui, sans-serif;
+  background: radial-gradient(1200px 600px at 10% -10%, #0f3440 0%, transparent 60%),
+              radial-gradient(900px 500px at 110% 0%, #2a1a10 0%, transparent 55%), var(--bg);
+}
+main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+.brand { display: flex; flex-direction: column; }
+.badge-top { font-size: 22px; font-weight: 800; letter-spacing: 1px; }
+.badge-bottom { font-size: 12px; font-weight: 800; letter-spacing: 3px; color: #ff6a2b; }
+.status { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  border: 1px solid var(--tile-line); background: #101b23; font-weight: 700; font-size: 14px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #c0392b; box-shadow: 0 0 8px #c0392b; }
+.status.on .dot { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(12, 1fr); }
+.card { grid-column: span 12; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--line);
+  background: linear-gradient(160deg,#0e2b34 0%,#0a1d26 60%,#08161e 100%);
+  box-shadow: inset 0 1px rgba(255,255,255,.06), 0 3px 6px rgba(0,0,0,.28); min-width: 0; }
+.card h2 { margin: 0 0 12px; font-size: 17px; font-weight: 700; }
+.hero { grid-column: span 6; }
+.hero.cpu { border-color: #1fc4bf; box-shadow: 0 0 14px rgba(0,216,208,.18), inset 0 1px rgba(143,255,246,.12); }
+.hero.gpu { border-color: #e0741e; background: linear-gradient(160deg,#2a1d16 0%,#16161a 55%,#0c1219 100%);
+  box-shadow: 0 0 14px rgba(255,122,0,.18), inset 0 1px rgba(255,194,122,.12); }
+.hero-head { display: flex; justify-content: space-between; align-items: baseline; }
+.hero-title { font-size: 20px; font-weight: 700; }
+.live { font-size: 12px; font-weight: 800; letter-spacing: 2px; padding: 3px 8px; border-radius: 6px; visibility: hidden; }
+.hero.cpu .live { color: #032a2c; background: var(--teal); }
+.hero.gpu .live { color: #2a1404; background: var(--orange); }
+.live.shown { visibility: visible; }
+.big { font-size: 44px; font-weight: 800; margin: 6px 0 10px; }
+.cpu .accent { color: var(--teal); } .gpu .accent { color: var(--orange); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat-v { font-size: 21px; font-weight: 700; }
+.stat-l { font-size: 13px; color: var(--muted); }
+.bar { height: 8px; border-radius: 4px; background: #24323c; overflow: hidden; margin-top: 4px; }
+.bar > i { display: block; height: 100%; width: 0; transition: width .4s; }
+.cpu .bar > i { background: linear-gradient(90deg,#0fb2ad,#22e4dc); }
+.gpu .bar > i { background: linear-gradient(90deg,#ff7a00,#ffa040); }
+.preview { grid-column: span 12; }
+.lcd { border-radius: 12px; padding: 18px; background: #04080b; border: 1px solid #1a2a33;
+  box-shadow: inset 0 0 30px rgba(0,0,0,.8); overflow-x: auto; }
+.lcd svg { display: block; width: 100%; max-width: 900px; height: auto; margin: 0 auto; }
+.settings { grid-column: span 6; }
+.row { margin-bottom: 14px; }
+.row-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; color: #e9eef2; display: flex; justify-content: space-between; }
+.row-title b { color: var(--teal); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.tile { min-height: 46px; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--tile-line);
+  background: linear-gradient(180deg,#1a2630,#121b23); color: #e6ecf0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.tile:hover { border-color: #3f5a6a; }
+.tile.on { color: #fff; border-color: #20e2d8; background: linear-gradient(180deg,#0b5a5e,#063a40); box-shadow: 0 0 10px rgba(0,216,208,.35); }
+input[type=range] { width: 100%; accent-color: var(--teal); }
+.colors { display: flex; gap: 12px; flex-wrap: wrap; }
+.color { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+input[type=color] { width: 46px; height: 34px; padding: 0; border: 1px solid var(--tile-line); border-radius: 8px; background: var(--tile); cursor: pointer; }
+input[type=number] { width: 70px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--tile-line); background: var(--tile); color: #fff; font: inherit; }
+.hidden { display: none !important; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px;
+  background: #3a1410; border: 1px solid #c0392b; color: #ffd9d2; font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.toast.show { opacity: 1; }
+@media (max-width: 820px) { .hero, .settings { grid-column: span 12; } .big { font-size: 36px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><span class="badge-top">PEERLESS ASSASSIN 140</span><span class="badge-bottom">DIGITAL · AFFICHEUR</span></div>
+    <div class="status" id="status"><span class="dot"></span><span id="status-text">Connexion…</span></div>
+  </header>
+
+  <div class="grid">
+    <section class="card hero cpu">
+      <div class="hero-head"><span class="hero-title">Processeur</span><span class="live" id="live-cpu">À L'ÉCRAN</span></div>
+      <div class="big accent" id="cpu-temp">--</div>
+      <div class="stats">
+        <div><div class="stat-v" id="cpu-usage">--</div><div class="stat-l">Utilisation</div><div class="bar"><i id="cpu-bar"></i></div></div>
+        <div><div class="stat-v" id="cpu-mhz">--</div><div class="stat-l">Fréquence</div></div>
+        <div><div class="stat-v" id="cpu-watt">--</div><div class="stat-l">Puissance</div></div>
+      </div>
+    </section>
+    <section class="card hero gpu">
+      <div class="hero-head"><span class="hero-title">Carte graphique</span><span class="live" id="live-gpu">À L'ÉCRAN</span></div>
+      <div class="big accent" id="gpu-temp">--</div>
+      <div class="stats">
+        <div><div class="stat-v" id="gpu-usage">--</div><div class="stat-l">Utilisation</div><div class="bar"><i id="gpu-bar"></i></div></div>
+        <div><div class="stat-v" id="gpu-mhz">--</div><div class="stat-l">Fréquence</div></div>
+        <div><div class="stat-v" id="gpu-watt">--</div><div class="stat-l">Puissance</div></div>
+      </div>
+    </section>
+
+    <section class="card preview">
+      <h2>Afficheur en direct</h2>
+      <div class="lcd"><svg id="lcd" viewBox="0 0 900 230" role="img" aria-label="Aperçu de l'afficheur"></svg></div>
+    </section>
+
+    <section class="card settings">
+      <h2>Affichage</h2>
+      <div class="row"><div class="row-title">Contenu</div>
+        <div class="tiles" data-key="mode">
+          <button class="tile" data-v="alternate">Alterné</button><button class="tile" data-v="cpu">CPU</button>
+          <button class="tile" data-v="gpu">GPU</button><button class="tile" data-v="clock">Horloge</button>
+          <button class="tile" data-v="off">Éteint</button>
+        </div></div>
+      <div class="row" id="row-alt"><div class="row-title">Bascule CPU / GPU <b id="alt-v"></b></div>
+        <input type="range" min="2" max="30" step="1" data-key="alternate_secs" data-num></div>
+      <div class="row"><div class="row-title">Unité</div>
+        <div class="tiles" data-key="temp_unit"><button class="tile" data-v="c">°C</button><button class="tile" data-v="f">°F</button></div></div>
+      <div class="row"><div class="row-title">Température GPU</div>
+        <div class="tiles" data-key="gpu_temp_sensor"><button class="tile" data-v="edge">Puce (edge)</button><button class="tile" data-v="junction">Point chaud</button></div></div>
+      <div class="row"><div class="row-title">Luminosité <b id="bri-v"></b></div>
+        <input type="range" min="5" max="100" step="5" data-key="brightness" data-num></div>
+    </section>
+
+    <section class="card settings">
+      <h2>Couleurs</h2>
+      <div class="row"><div class="row-title">Chiffres</div>
+        <div class="tiles" data-key="digit_color_mode"><button class="tile" data-v="static">Couleur fixe</button><button class="tile" data-v="temperature">Selon la température</button></div></div>
+      <div class="row colors" id="row-digit"><label class="color"><input type="color" data-key="digit_color">Couleur</label></div>
+      <div class="row hidden" id="row-heat">
+        <div class="colors">
+          <label class="color"><input type="color" data-key="cold_color">Froid</label>
+          <label class="color"><input type="color" data-key="hot_color">Chaud</label>
+          <label class="color"><input type="number" data-key="temp_min" data-num> °C</label>
+          <label class="color">→ <input type="number" data-key="temp_max" data-num> °C</label>
+        </div></div>
+      <div class="row"><div class="row-title">Décoration</div>
+        <div class="tiles" data-key="decoration">
+          <button class="tile" data-v="rainbow">Arc-en-ciel</button><button class="tile" data-v="breathe">Respiration</button>
+          <button class="tile" data-v="static">Fixe</button><button class="tile" data-v="temperature">Température</button>
+          <button class="tile" data-v="off">Éteinte</button>
+        </div></div>
+      <div class="row colors" id="row-deco-color"><label class="color"><input type="color" data-key="decoration_color">Couleur</label></div>
+      <div class="row" id="row-speed"><div class="row-title">Vitesse de l'effet <b id="spd-v"></b></div>
+        <input type="range" min="0.2" max="4" step="0.1" data-key="effect_speed" data-num></div>
+    </section>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let cfg = null;
+
+// ── Display preview (logical LED indices of the LF12 layout) ──────────
+const SVGNS = "http://www.w3.org/2000/svg";
+const lcd = $("lcd");
+const leds = []; // logical index -> elements
+function reg(i, el) { (leds[i] ||= []).push(el); }
+function el(tag, attrs, parent = lcd) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent.appendChild(e); return e;
+}
+// 7-segment digit, segments a..g, top-left at (x,y), size w×h
+function digit(x, y, w, h, base) {
+  const t = Math.max(4, w * 0.16), m = y + h / 2;
+  const segs = [
+    [x + t, y, w - 2 * t, t],               // a
+    [x + w - t, y + t, t, h / 2 - 1.5 * t], // b
+    [x + w - t, m + t / 2, t, h / 2 - 1.5 * t], // c
+    [x + t, y + h - t, w - 2 * t, t],       // d
+    [x, m + t / 2, t, h / 2 - 1.5 * t],     // e
+    [x, y + t, t, h / 2 - 1.5 * t],         // f
+    [x + t, m - t / 2, w - 2 * t, t],       // g
+  ];
+  segs.forEach(([sx, sy, sw, sh], k) => reg(base + k, el("rect", { x: sx, y: sy, width: sw, height: sh, rx: t / 2 })));
+}
+function digits(n, x, y, w, h, gap, base) { for (let d = 0; d < n; d++) digit(x + d * (w + gap), y, w, h, base + d * 7); }
+function label(i, x, y, text, size = 18) { reg(i, Object.assign(el("text", { x, y, "font-size": size, "font-weight": 800 }), { textContent: text })); }
+function buildLcd() {
+  // decoration strip (31 LEDs) along the top
+  for (let k = 0; k < 31; k++) reg(93 + k, el("rect", { x: 20 + k * 27.4, y: 8, width: 22, height: 8, rx: 4 }));
+  label(0, 24, 60, "CPU", 20); label(1, 24, 90, "GPU", 20);
+  digits(3, 90, 40, 46, 84, 10, 7);   label(2, 266, 62, "°C"); label(3, 266, 92, "°F");
+  digits(3, 320, 40, 46, 84, 10, 28); label(4, 490, 120, "W", 22);
+  digits(4, 90, 140, 36, 66, 8, 49);  label(5, 268, 204, "MHz");
+  // usage: partial "1" (b,c) then two digits
+  reg(91, el("rect", { x: 560, y: 146, width: 6, height: 26, rx: 3 }));
+  reg(92, el("rect", { x: 560, y: 178, width: 6, height: 26, rx: 3 }));
+  digits(2, 576, 140, 36, 66, 8, 77); label(6, 666, 204, "%", 22);
+}
+buildLcd();
+function paint(preview) {
+  preview.forEach((c, i) => {
+    const off = c === "#000000";
+    (leds[i] || []).forEach((e) => {
+      e.setAttribute("fill", off ? "#10181d" : c);
+      e.style.filter = off ? "none" : `drop-shadow(0 0 4px ${c})`;
+    });
+  });
+}
+
+// ── Metrics ───────────────────────────────────────────────────────────
+const fmt = (v, unit, digits = 0) => (v == null ? "--" : v.toFixed(digits) + unit);
+function tempText(c) {
+  if (c == null) return "--";
+  return cfg && cfg.temp_unit === "f" ? (c * 9 / 5 + 32).toFixed(0) + " °F" : c.toFixed(0) + " °C";
+}
+function showMetrics(m, showing) {
+  for (const p of ["cpu", "gpu"]) {
+    $(p + "-temp").textContent = tempText(m[p + "_temp"]);
+    $(p + "-usage").textContent = fmt(m[p + "_usage"], " %");
+    $(p + "-mhz").textContent = fmt(m[p + "_mhz"], " MHz");
+    $(p + "-watt").textContent = fmt(m[p + "_watt"], " W");
+    $(p + "-bar").style.width = (m[p + "_usage"] ?? 0) + "%";
+  }
+  $("live-cpu").classList.toggle("shown", showing === "cpu" || showing === "clock");
+  $("live-gpu").classList.toggle("shown", showing === "gpu");
+}
+
+// ── Settings controls ────────────────────────────────────────────────
+function showConfig(c) {
+  cfg = c;
+  document.querySelectorAll(".tiles[data-key]").forEach((g) =>
+    g.querySelectorAll(".tile").forEach((b) => b.classList.toggle("on", String(c[g.dataset.key]) === b.dataset.v)));
+  document.querySelectorAll("input[data-key]").forEach((i) => { if (document.activeElement !== i) i.value = c[i.dataset.key]; });
+  $("alt-v").textContent = c.alternate_secs + " s";
+  $("bri-v").textContent = c.brightness + " %";
+  $("spd-v").textContent = "×" + Number(c.effect_speed).toFixed(1);
+  $("row-alt").classList.toggle("hidden", c.mode !== "alternate");
+  $("row-digit").classList.toggle("hidden", c.digit_color_mode !== "static");
+  $("row-heat").classList.toggle("hidden", c.digit_color_mode !== "temperature" && c.decoration !== "temperature");
+  $("row-deco-color").classList.toggle("hidden", !["static", "breathe"].includes(c.decoration));
+  $("row-speed").classList.toggle("hidden", !["rainbow", "breathe"].includes(c.decoration));
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 3500); }
+async function apply(patch) {
+  try {
+    const r = await fetch("api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+    const body = await r.json();
+    if (!r.ok) { toast(body.error || "Erreur"); return; }
+    showConfig(body);
+  } catch (e) { toast("Service injoignable"); }
+}
+document.querySelectorAll(".tiles[data-key]").forEach((g) =>
+  g.addEventListener("click", (e) => { const b = e.target.closest(".tile"); if (b) apply({ [g.dataset.key]: b.dataset.v }); }));
+const timers = {};
+document.querySelectorAll("input[data-key]").forEach((i) => {
+  const send = () => apply({ [i.dataset.key]: i.hasAttribute("data-num") ? Number(i.value) : i.value });
+  i.addEventListener("input", () => { clearTimeout(timers[i.dataset.key]); timers[i.dataset.key] = setTimeout(send, 150); });
+});
+
+// ── Polling ───────────────────────────────────────────────────────────
+async function poll() {
+  try {
+    const r = await fetch("api/state", { cache: "no-store" });
+    const s = await r.json();
+    if (!cfg) showConfig(s.config);
+    showMetrics(s.metrics, s.showing);
+    paint(s.preview || []);
+    const on = s.device.connected;
+    $("status").classList.toggle("on", on);
+    $("status-text").textContent = on ? "Afficheur connecté" : "Afficheur déconnecté";
+    $("status").title = on ? s.device.path : (s.device.error || "");
+  } catch (e) {
+    $("status").classList.remove("on");
+    $("status-text").textContent = "Service injoignable";
+  }
+  setTimeout(poll, 250);
+}
+poll();
+</script>
+</body>
+</html>

@@ -7,7 +7,10 @@
 //! - Frame: 20-byte header (`DA DB DC DD`, 8×00, cmd `02`, 3×00, payload len u16 LE, 2×00)
 //!   followed by N×RGB, chunked into 64-byte reports.
 
+pub mod config;
 pub mod lf12;
+pub mod render;
+pub mod sensors;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};

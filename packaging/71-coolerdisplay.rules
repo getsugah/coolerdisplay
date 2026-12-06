@@ -1,0 +1,2 @@
+# Thermalright Digital LED display (Nuvoton/Winbond HID 0416:8001): accès au groupe plugdev
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0416", ATTRS{idProduct}=="8001", MODE="0660", GROUP="plugdev"

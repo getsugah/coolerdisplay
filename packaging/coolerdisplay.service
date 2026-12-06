@@ -1,0 +1,36 @@
+[Unit]
+Description=Afficheur du ventirad Thermalright Digital (coolerdisplay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=coolerdisplay
+Group=coolerdisplay
+SupplementaryGroups=plugdev
+StateDirectory=coolerdisplay
+# RAPL (puissance CPU) n'est lisible que par root : on ouvre ce seul compteur au groupe du service.
+ExecStartPre=+/bin/sh -c 'f=/sys/class/powercap/intel-rapl:0/energy_uj; [ -e "$f" ] && chgrp coolerdisplay "$f" && chmod g+r "$f"; true'
+ExecStart=/usr/local/bin/coolerdisplayd --listen 0.0.0.0:8740
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+DevicePolicy=closed
+DeviceAllow=char-hidraw rw
+
+[Install]
+WantedBy=multi-user.target

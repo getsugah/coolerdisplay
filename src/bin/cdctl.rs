@@ -22,6 +22,13 @@ fn usage() -> ! {
   cdctl show <temp> <W> <MHz> <%> [cpu|gpu] [RRGGBB]
                                  affiche des valeurs (disposition LF12, 141 LED physiques)
 
+Pilotage du service coolerdisplayd (CD_URL, défaut 127.0.0.1:8740) :
+  cdctl status                   mesures, état de l'afficheur et réglages
+  cdctl set clé=valeur …         ex. cdctl set mode=gpu brightness=60 decoration=rainbow
+
+Les commandes matérielles (probe, fill, walk…) entrent en conflit avec le service :
+l'arrêter d'abord (sudo systemctl stop coolerdisplay).
+
 Variable d'environnement : CD_SCALE (défaut {DEFAULT_SCALE}, 1.0 = pleine puissance)"
     );
     std::process::exit(2)
@@ -66,8 +73,91 @@ fn main() {
         }
         Some("rgb") => rgb(arg_usize(args.get(1), DEFAULT_LEDS)),
         Some("show") => show(&args[1..]),
+        Some("status") => status(),
+        Some("set") => set(&args[1..]),
         _ => usage(),
     }
+}
+
+/// Minimal HTTP/1.0 client for the local service API.
+fn api(method: &str, path: &str, body: Option<&str>) -> serde_json::Value {
+    use std::io::Read;
+    use std::net::TcpStream;
+    let addr = std::env::var("CD_URL").unwrap_or_else(|_| "127.0.0.1:8740".into());
+    let addr = addr.trim_start_matches("http://").trim_end_matches('/').to_string();
+    let mut s = TcpStream::connect(&addr).unwrap_or_else(|e| {
+        eprintln!("service injoignable sur {addr} : {e}");
+        std::process::exit(1)
+    });
+    let body = body.unwrap_or("");
+    let req = format!(
+        "{method} {path} HTTP/1.0\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut out = String::new();
+    if let Err(e) = s.write_all(req.as_bytes()).and_then(|_| s.read_to_string(&mut out)) {
+        eprintln!("erreur de communication : {e}");
+        std::process::exit(1)
+    }
+    let (head, payload) = out.split_once("\r\n\r\n").unwrap_or((&out, ""));
+    let ok = head.split_whitespace().nth(1) == Some("200");
+    let v: serde_json::Value = serde_json::from_str(payload).unwrap_or(serde_json::Value::Null);
+    if !ok {
+        eprintln!("erreur : {}", v.get("error").and_then(|e| e.as_str()).unwrap_or(head));
+        std::process::exit(1)
+    }
+    v
+}
+
+fn status() {
+    let s = api("GET", "/api/state", None);
+    let dev = &s["device"];
+    if dev["connected"].as_bool() == Some(true) {
+        println!("afficheur : connecté ({})", dev["path"].as_str().unwrap_or("?"));
+    } else {
+        println!("afficheur : déconnecté — {}", dev["error"].as_str().unwrap_or("?"));
+    }
+    println!("à l'écran : {}", s["showing"].as_str().unwrap_or("?"));
+    let m = &s["metrics"];
+    let f = |k: &str, unit: &str| match m[k].as_f64() {
+        Some(v) => format!("{v:.0}{unit}"),
+        None => "--".into(),
+    };
+    for p in ["cpu", "gpu"] {
+        println!(
+            "{} : {:>6}  {:>5}  {:>9}  {:>6}",
+            p.to_uppercase(),
+            f(&format!("{p}_temp"), " °C"),
+            f(&format!("{p}_usage"), " %"),
+            f(&format!("{p}_mhz"), " MHz"),
+            f(&format!("{p}_watt"), " W"),
+        );
+    }
+    println!("réglages :");
+    if let Some(obj) = s["config"].as_object() {
+        for (k, v) in obj {
+            println!("  {k} = {v}");
+        }
+    }
+}
+
+fn set(pairs: &[String]) {
+    if pairs.is_empty() {
+        usage();
+    }
+    let mut patch = serde_json::Map::new();
+    for p in pairs {
+        let (k, v) = p.split_once('=').unwrap_or_else(|| usage());
+        let val = v
+            .parse::<f64>()
+            .ok()
+            .and_then(|n| serde_json::Number::from_f64(n).map(serde_json::Value::Number))
+            .map(|n| if v.contains('.') { n } else { serde_json::json!(v.parse::<i64>().unwrap()) })
+            .unwrap_or_else(|| serde_json::Value::String(v.to_string()));
+        patch.insert(k.to_string(), val);
+    }
+    let cfg = api("POST", "/api/config", Some(&serde_json::Value::Object(patch).to_string()));
+    println!("appliqué : mode={} luminosité={} décoration={}", cfg["mode"], cfg["brightness"], cfg["decoration"]);
 }
 
 fn rgb(n: usize) {
