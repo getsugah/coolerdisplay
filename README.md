@@ -2,6 +2,8 @@
 
 **L'afficheur LED des ventirads Thermalright « Digital », enfin vivant sous Linux.**
 
+<img src="docs/interface.png" alt="Interface web de coolerdisplay : mesures CPU et GPU, aperçu de l'afficheur en direct et réglages" width="900">
+
 Les ventirads Thermalright de la série *Digital* (Peerless Assassin 140 Digital,
 Peerless Assassin 120 Digital…) intègrent un petit afficheur à segments prévu pour
 montrer la température et la charge du processeur. Sous Windows, il est piloté par
@@ -59,7 +61,8 @@ mesures. Un capteur absent s'affiche sous forme de tirets.
 
 ## Installation
 
-Paquets disponibles dans les [releases](https://github.com/getsugah/coolerdisplay/releases).
+Télécharger le `.deb` ou le `.rpm` et `SHA256SUMS` depuis la
+[release 0.1.0](https://github.com/getsugah/coolerdisplay/releases/tag/v0.1.0).
 Ils demandent glibc 2.38 ou plus récent (Debian 13, Ubuntu 24.04, Fedora 39, openSUSE Tumbleweed…).
 
 **Debian / Ubuntu** : le service démarre tout seul.
